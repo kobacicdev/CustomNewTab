@@ -20,6 +20,7 @@ chrome.runtime.onInstalled.addListener(function() {
       });
       function clearSync() {
         if (toRemove.length) chrome.storage.sync.remove(toRemove);
+        migrateToUnifiedGoogleAccounts();
       }
       if (Object.keys(toLocal).length) {
         chrome.storage.local.set(toLocal, clearSync);
@@ -29,3 +30,20 @@ chrome.runtime.onInstalled.addListener(function() {
     });
   });
 });
+
+// ===== マイグレーション: 旧アカウント(gcalAccounts/driveAccounts)を統合アカウント(googleAccounts)へ =====
+// OAuthをImplicit FlowからAuthorization Code + PKCEへ移行したため、旧トークンにはrefresh_tokenが無い。
+// 1回だけ needsReauth 付きで googleAccounts へ寄せ、設定画面から再ログインを促す。
+function migrateToUnifiedGoogleAccounts() {
+  chrome.storage.local.get(['gcalAccounts', 'driveAccounts', 'googleAccounts'], function(data) {
+    if (data.googleAccounts !== undefined) return; // 既に移行済み
+    var legacyAccounts = (data.gcalAccounts || []).concat(data.driveAccounts || []);
+    if (legacyAccounts.length === 0) return;
+    var merged = {};
+    legacyAccounts.forEach(function(a) {
+      if (!a.email || merged[a.email]) return;
+      merged[a.email] = { email: a.email, color: a.color || '#6c63ff', needsReauth: true };
+    });
+    chrome.storage.local.set({ googleAccounts: Object.values(merged) });
+  });
+}

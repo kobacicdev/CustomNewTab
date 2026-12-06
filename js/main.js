@@ -35,9 +35,8 @@ function refreshAfterSettings() {
 
 // レイアウト設定適用
 function applyLayoutSettings() {
-  chrome.storage.local.get('driveAccounts', function(localData) {
+  chrome.storage.local.get('googleAccounts', function(localData) {
    chrome.storage.sync.get(['widgetSettings', 'columnWidths', 'columnCount'], function(data) {
-    data.driveAccounts = localData.driveAccounts;
     var mainContent = document.getElementById('main-content');
     if (!mainContent) return;
     var colCount = parseInt(data.columnCount) || 3;
@@ -49,8 +48,8 @@ function applyLayoutSettings() {
     ];
     var settings = data.widgetSettings || defaults;
 
-    // driveアカウントが初めて追加された時のみ自動で visible:true に
-    if ((data.driveAccounts || []).length > 0) {
+    // Googleアカウントが初めて追加された時のみ自動で visible:true に
+    if ((localData.googleAccounts || []).length > 0) {
       var colNames0 = ['left', 'center', 'right'];
       var driveWidget = settings.find(function(w) { return w.id === 'drive'; });
       if (!driveWidget) {

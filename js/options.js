@@ -1,3 +1,9 @@
+// 独立ページ(options.html)として開いた場合は自動初期化する。
+// newtab.html に埋め込まれた設定パネルは、設定ボタンのクリックで initOptionsPanel() が呼ばれる(main.js側)ため対象外。
+document.addEventListener('DOMContentLoaded', function() {
+  if (!document.getElementById('settings-panel-overlay')) initOptionsPanel();
+});
+
 var optionsPanelInitialized = false;
 function initOptionsPanel() {
   if (optionsPanelInitialized) return;
@@ -318,16 +324,11 @@ function requestHostAccess(url,cb){
   chrome.permissions.request({origins:[o]},function(g){cb(!!g);});
 }
 // ===== Googleドライブ =====
-const DRIVE_CLIENT_ID = '426478709632-vmchoj67r7bepje4tatk893f0kuhio7u.apps.googleusercontent.com';
-const DRIVE_SCOPES   = 'https://www.googleapis.com/auth/drive.metadata.readonly';
-const DRIVE_REDIRECT = 'https://' + chrome.runtime.id + '.chromiumapp.org/';
-const DRIVE_COLOR_PRESETS = ['#4285f4', '#6c63ff', '#4caf50', '#f9c74f', '#e8853d', '#ff6b6b'];
-
+// アカウント連携自体は「カレンダー」設定のGoogleアカウント連携(共通)で行う。ここではステータス表示のみ。
 function initDriveSection() {
-  loadDriveAccounts();
+  renderDriveAccountStatus();
   loadDriveDefaultTab();
   loadDrivePageSize();
-  document.getElementById('add-drive-btn').addEventListener('click', handleAddDriveAccount);
   document.querySelectorAll('input[name="drive-default-tab"]').forEach(function(radio) {
     radio.addEventListener('change', function() {
       chrome.storage.sync.set({ driveDefaultTab: this.value }, function() {
@@ -359,110 +360,46 @@ function loadDrivePageSize() {
   });
 }
 
-function loadDriveAccounts() {
-  chrome.storage.local.get('driveAccounts', function(data) {
-    renderDriveAccountList(data.driveAccounts || []);
-  });
-}
-
-function saveDriveAccounts(accounts, cb) {
-  chrome.storage.local.set({ driveAccounts: accounts }, function() {
-    renderDriveAccountList(accounts);
-    if (cb) cb();
-  });
-}
-
-async function handleAddDriveAccount() {
-  var statusEl = document.getElementById('drive-add-status');
-  var stored = await new Promise(function(res) { chrome.storage.local.get('driveAccounts', function(d) { res(d.driveAccounts || []); }); });
-  if (stored.length >= 1) {
-    statusEl.textContent = '登録済みのアカウントを削除してから追加してください。';
-    return;
-  }
-  statusEl.textContent = '認証中...';
-  var authUrl = 'https://accounts.google.com/o/oauth2/auth?' +
-    'client_id=' + encodeURIComponent(DRIVE_CLIENT_ID) +
-    '&redirect_uri=' + encodeURIComponent(DRIVE_REDIRECT) +
-    '&response_type=token' +
-    '&scope=' + encodeURIComponent(DRIVE_SCOPES + ' https://www.googleapis.com/auth/userinfo.email');
-  chrome.identity.launchWebAuthFlow({ url: authUrl, interactive: true }, async function(redirectUrl) {
-    if (chrome.runtime.lastError || !redirectUrl) {
-      statusEl.textContent = '認証がキャンセルされました。';
-      return;
-    }
-    var params = new URLSearchParams(new URL(redirectUrl).hash.slice(1));
-    var token = params.get('access_token');
-    var expiresIn = parseInt(params.get('expires_in') || '3600');
-    if (!token) { statusEl.textContent = 'トークン取得に失敗しました。'; return; }
-    var profileRes = await fetch('https://www.googleapis.com/oauth2/v1/userinfo?alt=json', {
-      headers: { 'Authorization': 'Bearer ' + token }
-    });
-    var profile = await profileRes.json();
-    var email = profile.email || 'unknown@gmail.com';
-    var accounts = [{ email: email, token: token, expiresAt: Date.now() + expiresIn * 1000 }];
-    saveDriveAccounts(accounts, function() {
-      showStatus('「' + email + '」を追加しました');
-      statusEl.textContent = '';
-      // Drive ウィジェットを自動で表示ONにする
-      chrome.storage.sync.get('widgetSettings', function(wsData) {
-        var ws = wsData.widgetSettings || DEFAULT_WIDGETS.map(function(d) { return Object.assign({}, d); });
-        var w = ws.find(function(w) { return w.id === 'drive'; });
-        if (w && !w.visible) {
-          w.visible = true;
-          chrome.storage.sync.set({ widgetSettings: ws }, function() {
-            if (typeof applyLayoutSettings === 'function') applyLayoutSettings();
-            if (typeof loadDriveWidget === 'function') loadDriveWidget();
-          });
-        } else {
-          if (typeof loadDriveWidget === 'function') loadDriveWidget();
-        }
-      });
-    });
-  });
-}
-
-function renderDriveAccountList(accounts) {
+function renderDriveAccountStatus() {
   var container = document.getElementById('drive-account-list');
   if (!container) return;
-  if (accounts.length === 0) {
-    container.innerHTML = '<p class="empty-msg">アカウントが登録されていません</p>';
-    return;
-  }
-  var html = '';
-  accounts.forEach(function(account) {
-    var isExpired = account.expiresAt && account.expiresAt < Date.now();
-    var statusLabel = isExpired
-      ? '<span class="account-status expired">トークン期限切れ（再ログインが必要）</span>'
-      : '<span class="account-status ok">✓ 認証済み</span>';
-    html += '<div class="account-card">';
-    html += '<div class="account-info">';
-    html += '<div class="account-email">' + escapeHtml(account.email) + '</div>';
-    html += statusLabel;
-    html += '</div>';
-    html += '<button class="btn btn-delete" data-del-drive="' + escapeAttr(account.email) + '">×</button>';
-    html += '</div>';
-  });
-  container.innerHTML = html;
-  container.querySelectorAll('[data-del-drive]').forEach(function(btn) {
-    btn.addEventListener('click', function() {
-      var email = this.getAttribute('data-del-drive');
-      showModal('「' + email + '」を削除しますか？\nトークンも削除されます。', function() {
-        saveDriveAccounts([], function() { showStatus('アカウントを削除しました'); });
-      });
+  getGoogleAccounts().then(function(accounts) {
+    if (accounts.length === 0) {
+      container.innerHTML = '<p class="empty-msg">連携済みのGoogleアカウントがありません。</p>' +
+        '<button type="button" class="btn btn-inline-cancel" id="drive-goto-calendar-btn">「カレンダー」設定からアカウントを連携</button>';
+      var gotoBtn = document.getElementById('drive-goto-calendar-btn');
+      if (gotoBtn) gotoBtn.addEventListener('click', function() { goToSettingsSection('calendar'); });
+      return;
+    }
+    var html = '';
+    accounts.forEach(function(account) {
+      var needsReauth = googleAccountNeedsReauth(account);
+      html += '<div class="account-card" style="border-left-color:' + escapeAttr(account.color || '#6c63ff') + '">';
+      html += '<div class="account-info">';
+      html += '<div class="account-email">' + escapeHtml(account.email) + '</div>';
+      html += needsReauth
+        ? '<span class="account-status expired">再ログインが必要（カレンダー設定から）</span>'
+        : '<span class="account-status ok">✓ カレンダーと共通のアカウントを使用中</span>';
+      html += '</div></div>';
     });
+    html += '<p class="section-desc" style="margin-top:8px">アカウントの追加・削除・再ログインは「カレンダー」設定から行えます。</p>';
+    container.innerHTML = html;
   });
 }
 
-// ===== Google Calendar OAuth + iCal URL ハイブリッド管理 =====
-const OPTIONS_CLIENT_ID = '426478709632-vmchoj67r7bepje4tatk893f0kuhio7u.apps.googleusercontent.com';
-const OPTIONS_SCOPES    = 'https://www.googleapis.com/auth/calendar.readonly';
-const OPTIONS_REDIRECT  = 'https://' + chrome.runtime.id + '.chromiumapp.org/';
+function goToSettingsSection(sectionId) {
+  var item = document.querySelector('.sidebar-item[data-section="' + sectionId + '"]');
+  if (item) item.click();
+}
+
+// ===== Googleアカウント連携（Calendar + Drive 共通）+ iCal URL ハイブリッド管理 =====
 const CAL_COLOR_PRESETS = ['#6c63ff', '#3d8bff', '#4caf50', '#f9c74f', '#e8853d', '#ff6b6b'];
 const ICAL_COLOR_PRESETS = ['#999999', '#6c63ff', '#3d8bff', '#4caf50', '#e8853d', '#ff6b6b'];
+const GOOGLE_ACCOUNT_LIMIT = 2;
 
 function initCalendarSection() {
-  loadGcalAccounts();
-  document.getElementById('add-gcal-btn').addEventListener('click', handleAddGcalAccount);
+  loadGoogleAccountList();
+  document.getElementById('add-gcal-btn').addEventListener('click', handleAddGoogleAccount);
   document.getElementById('new-cal-color-presets').addEventListener('click', function(e) {
     var dot = e.target.closest('.cal-preset-dot');
     if (!dot) return;
@@ -480,91 +417,81 @@ function initCalendarSection() {
 }
 
 // =============================================
-// OAuth アカウント管理
+// Googleアカウント管理（認証本体は js/google-auth.js）
 // =============================================
-function loadGcalAccounts() {
-  chrome.storage.local.get('gcalAccounts', function(data) {
-    renderGcalAccountList(data.gcalAccounts || []);
-  });
+function loadGoogleAccountList() {
+  getGoogleAccounts().then(renderGcalAccountList);
 }
 
-function saveGcalAccounts(accounts, cb) {
-  chrome.storage.local.set({ gcalAccounts: accounts }, function() {
-    renderGcalAccountList(accounts);
-    if (cb) cb();
-  });
+function refreshGoogleAccountViews(accounts) {
+  renderGcalAccountList(accounts);
+  renderDriveAccountStatus();
+  if (typeof loadDriveWidget === 'function') loadDriveWidget();
 }
 
-async function handleAddGcalAccount() {
+async function handleAddGoogleAccount() {
   var statusEl = document.getElementById('gcal-add-status');
   var activeDot = document.querySelector('#new-cal-color-presets .cal-preset-dot.active');
   var color = activeDot ? activeDot.getAttribute('data-color') : '#6c63ff';
-  var stored = await new Promise(function(res) { chrome.storage.local.get('gcalAccounts', function(d) { res(d.gcalAccounts || []); }); });
-  if (stored.length >= 2) {
-    statusEl.textContent = '最大2アカウントまでです。既存アカウントを削除してから追加してください。';
+  var stored = await getGoogleAccounts();
+  if (stored.length >= GOOGLE_ACCOUNT_LIMIT) {
+    statusEl.textContent = '最大' + GOOGLE_ACCOUNT_LIMIT + 'アカウントまでです。既存アカウントを削除してから追加してください。';
     return;
   }
   statusEl.textContent = '認証中...';
-  var authUrl = 'https://accounts.google.com/o/oauth2/auth?' +
-    'client_id=' + encodeURIComponent(OPTIONS_CLIENT_ID) +
-    '&redirect_uri=' + encodeURIComponent(OPTIONS_REDIRECT) +
-    '&response_type=token' +
-    '&scope=' + encodeURIComponent(OPTIONS_SCOPES + ' https://www.googleapis.com/auth/userinfo.email');
-  chrome.identity.launchWebAuthFlow({ url: authUrl, interactive: true }, async function(redirectUrl) {
-    if (chrome.runtime.lastError || !redirectUrl) {
-      statusEl.textContent = '認証がキャンセルされました。';
-      return;
-    }
-    var params = new URLSearchParams(new URL(redirectUrl).hash.slice(1));
-    var token = params.get('access_token');
-    var expiresIn = parseInt(params.get('expires_in') || '3600');
-    if (!token) { statusEl.textContent = 'トークン取得に失敗しました。'; return; }
-    var profileRes = await fetch('https://www.googleapis.com/oauth2/v1/userinfo?alt=json', {
-      headers: { 'Authorization': 'Bearer ' + token }
+  try {
+    var accounts = await addGoogleAccount({ color: color });
+    statusEl.textContent = '';
+    refreshGoogleAccountViews(accounts);
+    showStatus('Googleアカウントを連携しました（Calendar + Drive）');
+    // Drive ウィジェットを自動で表示ONにする
+    chrome.storage.sync.get('widgetSettings', function(wsData) {
+      var ws = wsData.widgetSettings || DEFAULT_WIDGETS.map(function(d) { return Object.assign({}, d); });
+      var w = ws.find(function(w) { return w.id === 'drive'; });
+      if (w && !w.visible) {
+        w.visible = true;
+        chrome.storage.sync.set({ widgetSettings: ws }, function() {
+          if (typeof applyLayoutSettings === 'function') applyLayoutSettings();
+        });
+      }
     });
-    var profile = await profileRes.json();
-    var email = profile.email || 'unknown@gmail.com';
-    var existing = stored.find(function(a) { return a.email === email; });
-    if (existing) { statusEl.textContent = '「' + email + '」は既に登録されています。'; return; }
-    var accounts = stored.concat([{
-      email: email,
-      token: token,
-      expiresAt: Date.now() + expiresIn * 1000,
-      color: color
-    }]);
-    saveGcalAccounts(accounts, function() {
-      showStatus('「' + email + '」を追加しました');
-      statusEl.textContent = '';
-      document.querySelector('#new-cal-color-presets .cal-preset-dot.active').classList.remove('active');
-      document.querySelector('#new-cal-color-presets .cal-preset-dot[data-color="#6c63ff"]').classList.add('active');
-    });
-  });
+    var activePreset = document.querySelector('#new-cal-color-presets .cal-preset-dot.active');
+    if (activePreset) activePreset.classList.remove('active');
+    var defaultPreset = document.querySelector('#new-cal-color-presets .cal-preset-dot[data-color="#6c63ff"]');
+    if (defaultPreset) defaultPreset.classList.add('active');
+  } catch(e) {
+    statusEl.textContent = '認証に失敗しました（' + (e && e.message ? e.message : 'キャンセルされました') + '）';
+  }
 }
 
 function renderGcalAccountList(accounts) {
   var container = document.getElementById('calendar-list');
+  if (!container) return;
   if (accounts.length === 0) {
     container.innerHTML = '<p class="empty-msg">アカウントが登録されていません</p>';
     return;
   }
   var html = '';
   accounts.forEach(function(account) {
-    var expiry = account.expiresAt ? new Date(account.expiresAt) : null;
-    var isExpired = expiry && expiry < new Date();
-    var statusLabel = isExpired
-      ? '<span class="account-status expired">トークン期限切れ（自動リフレッシュ対象）</span>'
-      : '<span class="account-status ok">✓ 認証済み</span>';
+    var needsReauth = googleAccountNeedsReauth(account);
+    var color = account.color || '#6c63ff';
+    var statusLabel = needsReauth
+      ? '<span class="account-status expired">再ログインが必要</span>'
+      : '<span class="account-status ok">✓ 認証済み（Calendar + Drive）</span>';
     var initial = (account.email || '?')[0].toUpperCase();
-    html += '<div class="account-card" data-email="' + escapeAttr(account.email) + '" style="border-left-color:' + escapeAttr(account.color) + '">';
-    html += '<div class="account-avatar" style="background:' + escapeAttr(account.color) + '">' + escapeHtml(initial) + '</div>';
+    html += '<div class="account-card" data-email="' + escapeAttr(account.email) + '" style="border-left-color:' + escapeAttr(color) + '">';
+    html += '<div class="account-avatar" style="background:' + escapeAttr(color) + '">' + escapeHtml(initial) + '</div>';
     html += '<div class="account-info">';
     html += '<div class="account-email">' + escapeHtml(account.email) + '</div>';
     html += statusLabel;
     html += '</div>';
     html += '<div class="cal-item-actions">';
+    if (needsReauth) {
+      html += '<button class="btn btn-inline-cancel" data-reauth-email="' + escapeAttr(account.email) + '">再ログイン</button>';
+    }
     html += '<div class="cal-color-presets cal-item-presets" data-email="' + escapeAttr(account.email) + '">';
     CAL_COLOR_PRESETS.forEach(function(pc) {
-      html += '<span class="cal-preset-dot' + (account.color===pc?' active':'') + '" data-color="' + pc + '" style="background:' + pc + '"></span>';
+      html += '<span class="cal-preset-dot' + (color===pc?' active':'') + '" data-color="' + pc + '" style="background:' + pc + '"></span>';
     });
     html += '</div>';
     html += '<button class="btn btn-delete" data-del-email="' + escapeAttr(account.email) + '">×</button>';
@@ -576,23 +503,37 @@ function renderGcalAccountList(accounts) {
       var dot = e.target.closest('.cal-preset-dot');
       if (!dot) return;
       var email = this.getAttribute('data-email');
-      chrome.storage.local.get('gcalAccounts', function(data) {
-        var accs = data.gcalAccounts || [];
+      getGoogleAccounts().then(function(accs) {
         var acc = accs.find(function(a) { return a.email === email; });
         if (acc) {
           acc.color = dot.getAttribute('data-color');
-          saveGcalAccounts(accs, function() { showStatus('カラーを変更しました'); });
+          saveGoogleAccounts(accs).then(function(updated) {
+            refreshGoogleAccountViews(updated);
+            showStatus('カラーを変更しました');
+          });
         }
       });
+    });
+  });
+  container.querySelectorAll('[data-reauth-email]').forEach(function(btn) {
+    btn.addEventListener('click', async function() {
+      var email = this.getAttribute('data-reauth-email');
+      try {
+        var updated = await addGoogleAccount({ loginHint: email });
+        refreshGoogleAccountViews(updated);
+        showStatus('再ログインしました');
+      } catch(e) {
+        showStatus('再ログインに失敗しました');
+      }
     });
   });
   container.querySelectorAll('[data-del-email]').forEach(function(btn) {
     btn.addEventListener('click', function() {
       var email = this.getAttribute('data-del-email');
-      showModal('「' + email + '」を削除しますか？\nトークンも削除されます。', function() {
-        chrome.storage.local.get('gcalAccounts', function(data) {
-          var accs = (data.gcalAccounts || []).filter(function(a) { return a.email !== email; });
-          saveGcalAccounts(accs, function() { showStatus('アカウントを削除しました'); });
+      showModal('「' + email + '」を削除しますか？\nCalendar・Driveどちらの連携も解除されます。', function() {
+        removeGoogleAccount(email).then(function(updated) {
+          refreshGoogleAccountViews(updated);
+          showStatus('アカウントを削除しました');
         });
       });
     });
@@ -1083,23 +1024,12 @@ function handleExport() {
     'theme',
     'newsSource', 'customRssUrl',
     'icalUrls',
-    'driveAccounts',
     'widgetSettings', 'columnWidths',
     'eventFilterMode',
     'enableEventAdd',
     'calJumpToToday'
   ];
   chrome.storage.sync.get(exportKeys, function(data) {
-    if (data.gcalAccounts) {
-      data.gcalAccounts = data.gcalAccounts.map(function(a) {
-        return { email: a.email, color: a.color };
-      });
-    }
-    if (data.driveAccounts) {
-      data.driveAccounts = data.driveAccounts.map(function(a) {
-        return { email: a.email, color: a.color };
-      });
-    }
     var exportData = {
       version: '1.0',
       exportedAt: new Date().toISOString(),
