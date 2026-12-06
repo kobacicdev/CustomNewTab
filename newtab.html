@@ -8,6 +8,7 @@
   <link rel="stylesheet" href="css/options.css">
   <script src="js/theme.js"></script>
   <script src="js/utils.js"></script>
+  <script src="js/google-auth.js"></script>
 </head>
 <body>
   <div class="container">
@@ -76,6 +77,7 @@
           <textarea id="event-desc-input" placeholder="説明（任意）" rows="3"></textarea>
         </div>
       </div>
+      <div id="event-modal-status" class="event-modal-status"></div>
       <div class="event-modal-actions">
         <button class="event-modal-btn cancel" id="event-modal-cancel">キャンセル</button>
         <button class="event-modal-btn confirm" id="event-modal-save">追加</button>
@@ -186,8 +188,8 @@
                 </div>
               </div>
               <div class="cal-subsection">
-                <h3 class="subsection-title">Googleアカウント（OAuth）</h3>
-                <p class="section-desc">Googleアカウントでログインして、Calendar APIで予定を取得します。</p>
+                <h3 class="subsection-title">Googleアカウント連携</h3>
+                <p class="section-desc">Googleアカウントでログインすると、Calendar（予定取得・追加）とDrive（ファイル表示）の両方が1回の連携で有効になります。</p>
                 <div class="add-form">
                   <div class="form-row">
                     <div class="form-group">
@@ -259,11 +261,7 @@
             <!-- Googleドライブ -->
             <div class="settings-section" id="section-drive">
               <h2 class="section-title">Googleドライブ</h2>
-              <p class="section-desc">Googleアカウントでログインして、最近のファイルとスター付きファイルをNew Tabに表示します。</p>
-              <div class="add-form">
-                <button type="button" class="btn btn-add" id="add-drive-btn">Googleアカウントでログイン</button>
-                <div id="drive-add-status" class="ical-status"></div>
-              </div>
+              <p class="section-desc">「カレンダー」設定で連携したGoogleアカウントのファイル（最近のファイル・スター付き）をNew Tabに表示します。</p>
               <div class="add-form" style="margin-bottom:20px">
                 <h3 style="font-size:14px;color:var(--text-heading);margin-bottom:12px">デフォルト表示</h3>
                 <div style="display:flex;gap:16px">

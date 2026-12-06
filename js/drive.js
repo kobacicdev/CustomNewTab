@@ -1,58 +1,11 @@
 var driveCurrentTab = 'recent';
-
-function launchDriveOAuth(loginHint, interactive) {
-  return new Promise(function(resolve, reject) {
-    var authUrl = 'https://accounts.google.com/o/oauth2/auth?' +
-      'client_id=' + encodeURIComponent(DRIVE_CLIENT_ID) +
-      '&redirect_uri=' + encodeURIComponent(DRIVE_REDIRECT) +
-      '&response_type=token' +
-      '&scope=' + encodeURIComponent(DRIVE_SCOPES) +
-      (loginHint ? '&login_hint=' + encodeURIComponent(loginHint) : '');
-    chrome.identity.launchWebAuthFlow(
-      { url: authUrl, interactive: !!interactive },
-      function(redirectUrl) {
-        if (chrome.runtime.lastError || !redirectUrl) {
-          reject(new Error(chrome.runtime.lastError?.message || 'OAuth failed'));
-          return;
-        }
-        var params = new URLSearchParams(new URL(redirectUrl).hash.slice(1));
-        var token = params.get('access_token');
-        var expiresIn = parseInt(params.get('expires_in') || '3600');
-        if (!token) { reject(new Error('No token')); return; }
-        resolve({ token: token, expiresAt: Date.now() + expiresIn * 1000 });
-      }
-    );
-  });
-}
-
-async function getValidDriveToken(account) {
-  const now = Date.now();
-  if (account.token && account.expiresAt && now < account.expiresAt - 120000) {
-    return account.token;
-  }
-  try {
-    const result = await launchDriveOAuth(account.email, false);
-    const accounts = await new Promise(function(res) {
-      chrome.storage.local.get('driveAccounts', function(d) { res(d.driveAccounts || []); });
-    });
-    const idx = accounts.findIndex(function(a) { return a.email === account.email; });
-    if (idx !== -1) {
-      accounts[idx].token = result.token;
-      accounts[idx].expiresAt = result.expiresAt;
-      chrome.storage.local.set({ driveAccounts: accounts });
-    }
-    return result.token;
-  } catch(e) {
-    console.warn('Drive silent refresh failed for', account.email);
-    return account.token;
-  }
-}
+// OAuth認証・トークン管理は js/google-auth.js に共通化されている
 
 function loadDriveWidget() {
   chrome.storage.sync.get('driveDefaultTab', function(s) {
-    chrome.storage.local.get('driveAccounts', function(l) {
+    getGoogleAccounts().then(function(accounts) {
       driveCurrentTab = s.driveDefaultTab || 'recent';
-      renderDriveWidget(l.driveAccounts || []);
+      renderDriveWidget(accounts);
     });
   });
 }
@@ -89,7 +42,7 @@ async function fetchDriveFiles(account) {
 
   var token;
   try {
-    token = await getValidDriveToken(account);
+    token = await getValidGoogleToken(account);
   } catch(e) {
     if (listEl) listEl.innerHTML = '<p class="drive-error">トークン取得に失敗しました</p>';
     return;

@@ -233,6 +233,38 @@ body {
 .btn-delete-local-event { background:none; border:none; color:var(--danger); font-size:14px; cursor:pointer; opacity:0.3; padding:2px 6px; margin-left:auto; flex-shrink:0; transition:opacity 0.2s; }
 .btn-delete-local-event:hover { opacity:1; }
 
+/* ===== 週/日表示: 時間軸グリッド ===== */
+.cal-timegrid { display:flex; flex-direction:column; height:100%; font-size:12px; }
+.cal-timegrid-gutter { width:40px; flex:0 0 40px; }
+.cal-timegrid-header { display:flex; flex-shrink:0; }
+.cal-timegrid-daycols { display:flex; flex:1; }
+.cal-timegrid-daycol-header { flex:1; text-align:center; font-size:11px; color:var(--text-muted); font-weight:600; padding:4px 0; border-left:1px solid var(--divider); }
+.cal-timegrid-daycol-header.today { color:var(--accent); }
+
+.cal-timegrid-allday { display:flex; flex-shrink:0; min-height:20px; border-bottom:1px solid var(--divider); padding-bottom:4px; margin-bottom:2px; }
+.cal-timegrid-allday .cal-timegrid-gutter { font-size:10px; color:var(--text-muted); display:flex; align-items:center; }
+.cal-timegrid-allday-cols { flex:1; position:relative; min-height:18px; }
+.cal-timegrid-allday-bar {
+  position:absolute; top:1px; height:16px; border-radius:4px; color:#fff;
+  font-size:10px; line-height:16px; padding:0 6px; overflow:hidden; white-space:nowrap; text-overflow:ellipsis;
+}
+
+.cal-timegrid-body { flex:1; min-height:0; overflow-y:auto; display:flex; position:relative; }
+.cal-timegrid-hourlabels { flex:0 0 40px; width:40px; position:relative; }
+.cal-timegrid-hourlabel { position:absolute; right:6px; font-size:10px; color:var(--text-muted); transform:translateY(-6px); }
+.cal-timegrid-daycols-body {
+  flex:1; position:relative; display:flex;
+  background-image:repeating-linear-gradient(to bottom, var(--divider), var(--divider) 1px, transparent 1px, transparent var(--tg-hour-h));
+}
+.cal-timegrid-col { flex:1; position:relative; border-left:1px solid var(--divider); }
+.cal-timegrid-event {
+  position:absolute; border-radius:4px; border-left:3px solid; color:#fff;
+  font-size:11px; line-height:1.3; padding:2px 4px; overflow:hidden; cursor:default;
+}
+.cal-timegrid-event-time { font-size:10px; opacity:0.85; }
+.cal-timegrid-nowline { position:absolute; height:2px; background:var(--danger); z-index:5; pointer-events:none; }
+.cal-timegrid-nowline::before { content:''; position:absolute; left:-4px; top:-3px; width:8px; height:8px; border-radius:50%; background:var(--danger); }
+
 /* ===== お気に入り ===== */
 .fav-section { margin-bottom:16px; }
 .fav-section-header { display:flex; align-items:center; gap:6px; cursor:pointer; font-size:13px; color:var(--text-primary); letter-spacing:0; margin-bottom:8px; padding-bottom:4px; border-bottom:1px solid var(--divider); user-select:none; }
@@ -316,6 +348,7 @@ body {
 .event-modal-field textarea:focus { border-color:var(--input-focus-border); background:var(--input-focus-bg); }
 .event-modal-row { display:flex; gap:12px; }
 .event-modal-row .event-modal-field { flex:1; }
+.event-modal-status { font-size:12px; color:var(--danger); min-height:14px; margin-bottom:12px; }
 .event-allday-label { display:flex; align-items:center; gap:8px; font-size:13px; color:var(--text-primary); cursor:pointer; }
 .event-modal-actions { display:flex; gap:12px; justify-content:flex-end; }
 .event-modal-btn { border:none; border-radius:8px; padding:9px 20px; font-size:13px; font-weight:600; cursor:pointer; transition:all 0.2s; }
